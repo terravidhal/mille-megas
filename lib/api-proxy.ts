@@ -6,6 +6,7 @@ import { analyzeUrl } from "./services";
 const MAX_BODY_BYTES = 4096;
 const UPSTREAM_TIMEOUT_MS = 30_000;
 const BUCKET_LIMIT = 10_000;
+const SIZE_TIMEOUT_MS = 2_000;
 
 export interface ProxyErrorContext {
   service?: string;
@@ -244,6 +245,56 @@ function errorResponse(
   );
 }
 
+function headerSize(headers: Headers, name: string): number | null {
+  const value = Number.parseInt(headers.get(name) ?? "", 10);
+  return Number.isFinite(value) && value > 0 ? value : null;
+}
+
+// Adds the file size to a ready answer. The address comes from our own API,
+// never from the visitor. The body is dropped as soon as the headers are read,
+// and any failure simply leaves the size out.
+async function withSize(
+  text: string,
+  fetchImpl: typeof fetch,
+  forwarded: Record<string, string>,
+): Promise<string> {
+  let payload: unknown;
+  try {
+    payload = JSON.parse(text);
+  } catch {
+    return text;
+  }
+  if (
+    !isRecord(payload) ||
+    (payload.status !== "tunnel" && payload.status !== "redirect") ||
+    typeof payload.url !== "string" ||
+    !/^https?:\/\//.test(payload.url)
+  ) {
+    return text;
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), SIZE_TIMEOUT_MS);
+  try {
+    const response = await fetchImpl(payload.url, {
+      headers: payload.status === "tunnel" ? forwarded : {},
+      cache: "no-store",
+      signal: controller.signal,
+    });
+    if (!response.ok) return text;
+    const exact = headerSize(response.headers, "content-length");
+    const size =
+      exact ?? headerSize(response.headers, "estimated-content-length");
+    if (!size) return text;
+    return JSON.stringify({ ...payload, size, sizeEstimated: exact === null });
+  } catch {
+    return text;
+  } finally {
+    clearTimeout(timer);
+    controller.abort();
+  }
+}
+
 export async function handleMediaProxy(
   request: Request,
   options: MediaProxyOptions = {},
@@ -322,7 +373,14 @@ export async function handleMediaProxy(
     return errorResponse(502, "error.api.unreachable");
   }
 
-  const text = await upstream.text().catch(() => "");
+  const answer = await upstream.text().catch(() => "");
+  const text = upstream.ok
+    ? await withSize(
+        answer,
+        fetchImpl,
+        ip && isIP(ip) ? { "X-Forwarded-For": ip, "X-Real-IP": ip } : {},
+      )
+    : answer;
 
   return new Response(text, {
     status: upstream.status,

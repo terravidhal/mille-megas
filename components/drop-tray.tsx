@@ -43,7 +43,7 @@ export function DropTray({
     <div
       ref={ref}
       data-testid="drop-tray"
-      className="flex w-full scroll-mb-24 flex-col self-center lg:row-span-2 rounded-2xl border border-border bg-card lg:min-h-[29rem]"
+      className="flex w-full min-w-0 scroll-mb-24 flex-col self-center lg:row-span-2 rounded-2xl border border-border bg-card lg:min-h-[29rem]"
     >
       <div className="flex flex-1 flex-col justify-center p-5 sm:p-7">
         {empty ? (

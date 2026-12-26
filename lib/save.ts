@@ -143,6 +143,18 @@ export function triggerBrowserDownload(target: SaveTarget): void {
   link.remove();
 }
 
+// Several files in a row: a frame per file, so that one slow answer does not
+// cancel the previous one, as successive link clicks would.
+export function downloadInFrame(url: string): void {
+  if (typeof document === "undefined") return;
+
+  const frame = document.createElement("iframe");
+  frame.hidden = true;
+  frame.src = url;
+  document.body.append(frame);
+  window.setTimeout(() => frame.remove(), 180_000);
+}
+
 export function browserCapabilities(): SaveCapabilities {
   const nav =
     typeof navigator === "undefined"

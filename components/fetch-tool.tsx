@@ -3,10 +3,14 @@
 import Link from "next/link";
 import { motion } from "motion/react";
 import { useEffect, useRef, useState, type FormEvent,
+  type MouseEvent,
   type ReactNode,
 } from "react";
 
 import { requestMedia, type ApiResponse } from "@/lib/api";
+import { extractLinks, type BatchLinks } from "@/lib/batch";
+import { fillTemplate } from "@/lib/format";
+import { formatSize, isClearlyLighter } from "@/lib/size";
 import { AuthError, SessionManager, isAuthRetryableCode } from "@/lib/auth";
 import {
   resolveApiError,
@@ -36,6 +40,7 @@ import {
   browserSaveHandlers,
   performSave,
   resolveSaveAction,
+  triggerBrowserDownload,
   type SaveAction,
   type SaveCapabilities,
   type SaveTarget,
@@ -45,6 +50,7 @@ import { requestTurnstileToken } from "@/lib/turnstile";
 import { cn } from "@/lib/utils";
 import { useQueue, type QueueStatus } from "./queue-provider";
 import { useSettings } from "./settings-provider";
+import { BatchPanel } from "./batch-panel";
 import { PickerResult } from "./picker-result";
 import { SaveActionIcon } from "./save-control";
 import { DropTray } from "./drop-tray";
@@ -80,6 +86,11 @@ type Phase = "idle" | "loading" | "success" | "error";
 type CopyState = "idle" | "copied" | "failed";
 
 const REQUEST_TIMEOUT_MS = 30_000;
+// The API forgets a file after 90 seconds: ask again shortly before that.
+const FRESH_MS = 75_000;
+
+type ReadyFile = Extract<ApiResponse, { status: "tunnel" | "redirect" }>;
+type Lighter = "loading" | "none" | ReadyFile | null;
 
 const EDITABLE_TAGS = new Set(["INPUT", "TEXTAREA", "SELECT"]);
 
@@ -149,6 +160,13 @@ export function FetchTool({
   const [mode, setMode] = useState<FetchMode>("auto");
   const [url, setUrl] = useState("");
   const [helpOpen, setHelpOpen] = useState(false);
+  const [several, setSeveral] = useState(false);
+  const [batch, setBatch] = useState<(BatchLinks & { id: number }) | null>(
+    null,
+  );
+  const [lighter, setLighter] = useState<Lighter>(null);
+  const bodyRef = useRef<RequestBody | null>(null);
+  const readyAtRef = useRef(0);
   const quality = settings.video.quality;
   const format = settings.audio.format;
   const bitrate = settings.audio.bitrate;
@@ -306,7 +324,12 @@ export function FetchTool({
       const url = URL.createObjectURL(result.blob);
       objectUrlRef.current = url;
 
-      setResult({ status: "tunnel", url, filename: result.filename });
+      setResult({
+        status: "tunnel",
+        url,
+        filename: result.filename,
+        size: result.blob.size,
+      });
       setPicker(null);
       setLocalResult(true);
       setPhase("success");
@@ -397,7 +420,94 @@ export function FetchTool({
     return response;
   }
 
+  function bodyFor(link: string, service: string, inBatch = false) {
+    return buildRequestBody({
+      url: link,
+      mode,
+      quality,
+      format,
+      bitrate,
+      filenameStyle: settings.filename.style,
+      subtitleLang: settings.subtitles.lang,
+      metadataEnabled: settings.metadata.enabled,
+      service,
+      codec: settings.video.codec,
+      container: settings.video.container,
+      allowH265: settings.video.allowH265,
+      convertGif: settings.video.convertGif,
+      betterAudio: settings.audio.betterAudio,
+      // In a list, every file must come as an attachment from our own API.
+      alwaysProxy: inBatch || settings.save.alwaysProxy,
+      localProcessing: inBatch
+        ? "disabled"
+        : settings.processing.localProcessing,
+    });
+  }
+
+  function startBatch(text: string): boolean {
+    const found = extractLinks(text);
+    if (found.links.length < 2) return false;
+    clearUrl();
+    setBatch({ ...found, id: Date.now() });
+    return true;
+  }
+
+  // Asks for the smallest usable picture and keeps it only when it is clearly
+  // lighter: many services hold a single version of each video.
+  async function findLighter() {
+    const body = bodyRef.current;
+    if (!body || !result || !("videoQuality" in body)) return;
+    setLighter("loading");
+    try {
+      const response = await fetchWithSession({ ...body, videoQuality: "360" });
+      if (bodyRef.current !== body) return;
+      setLighter(
+        (response.status === "tunnel" || response.status === "redirect") &&
+          isClearlyLighter(response.size, result.size)
+          ? response
+          : "none",
+      );
+      readyAtRef.current = Math.min(readyAtRef.current, Date.now());
+    } catch {
+      if (bodyRef.current === body) setLighter("none");
+    }
+  }
+
+  // A link kept on screen for too long is dead: fetch a new one, then save it.
+  async function saveAgain(light: boolean) {
+    const body = bodyRef.current;
+    if (!body) return;
+    try {
+      const response = await fetchWithSession(
+        light ? ({ ...body, videoQuality: "360" } as RequestBody) : body,
+      );
+      if (bodyRef.current !== body) return;
+      if (response.status !== "tunnel" && response.status !== "redirect") {
+        if (response.status === "error") {
+          fail(resolveApiError(messages, response.error));
+        }
+        return;
+      }
+      if (light) setLighter(response);
+      else setResult(response);
+      triggerBrowserDownload(response);
+    } catch (caught) {
+      fail(
+        caught instanceof AuthError
+          ? resolveAuthError(messages, caught)
+          : resolveTransportError(messages, caught),
+      );
+    }
+  }
+
+  function onDownloadClick(event: MouseEvent, light = false) {
+    if (localResult || Date.now() - readyAtRef.current < FRESH_MS) return;
+    event.preventDefault();
+    void saveAgain(light);
+  }
+
   async function run(rawInput: string) {
+    if (startBatch(rawInput)) return;
     const analysis = analyzeUrl(rawInput);
 
     if (analysis.kind === "empty") {
@@ -429,6 +539,8 @@ export function FetchTool({
     });
     if (settings.accessibility.autoOpenQueue) requestQueueOpen();
 
+    setBatch(null);
+    setLighter(null);
     setPhase("loading");
     setError(null);
     setResult(null);
@@ -437,28 +549,13 @@ export function FetchTool({
     setCopyState("idle");
 
     try {
-      const body = buildRequestBody({
-        url: analysis.url,
-        mode,
-        quality,
-        format,
-        bitrate,
-        filenameStyle: settings.filename.style,
-        subtitleLang: settings.subtitles.lang,
-        metadataEnabled: settings.metadata.enabled,
-        service: analysis.service,
-        codec: settings.video.codec,
-        container: settings.video.container,
-        allowH265: settings.video.allowH265,
-        convertGif: settings.video.convertGif,
-        betterAudio: settings.audio.betterAudio,
-        alwaysProxy: settings.save.alwaysProxy,
-        localProcessing: settings.processing.localProcessing,
-      });
+      const body = bodyFor(analysis.url, analysis.service);
 
       const response = await fetchWithSession(body);
 
       if (response.status === "tunnel" || response.status === "redirect") {
+        bodyRef.current = body;
+        readyAtRef.current = Date.now();
         setResult(response);
         setPicker(null);
         setPhase("success");
@@ -629,6 +726,18 @@ export function FetchTool({
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (several && !startBatch(url)) {
+      const [only] = extractLinks(url).links;
+      if (!only) {
+        toast({ title: messages.batch.none, tone: "destructive" });
+        return;
+      }
+      setUrl(only.url);
+      setSeveral(false);
+      void run(only.url);
+      return;
+    }
+    if (several) return;
     void run(url);
   }
 
@@ -647,6 +756,8 @@ export function FetchTool({
 
   function clearUrl() {
     revokeResultUrl();
+    setBatch(null);
+    setLighter(null);
     setUrl("");
     setResult(null);
     setPicker(null);
@@ -679,6 +790,7 @@ export function FetchTool({
       return;
     }
 
+    if (startBatch(text)) return;
     updateUrl(text);
     await run(text);
   }
@@ -754,6 +866,8 @@ export function FetchTool({
 
   function reset() {
     revokeResultUrl();
+    setBatch(null);
+    setLighter(null);
     setUrl("");
     setResult(null);
     setPicker(null);
@@ -804,7 +918,7 @@ export function FetchTool({
 
   return (
     <div
-      className="grid w-full gap-6 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] lg:gap-x-14"
+      className="grid w-full grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] lg:gap-x-14"
       data-locale={locale}
       data-mode={mode}
       data-phase={phase}
@@ -819,6 +933,24 @@ export function FetchTool({
         className="w-full"
       >
         <div className="rounded-2xl border-2 border-input bg-card transition-colors focus-within:border-primary">
+        {several ? (
+          <>
+            <label htmlFor="media-urls" className="sr-only">
+              {messages.batch.label}
+            </label>
+            <textarea
+              id="media-urls"
+              rows={5}
+              autoFocus
+              spellCheck={false}
+              autoComplete="off"
+              placeholder={messages.batch.placeholder}
+              value={url}
+              onChange={(event) => setUrl(event.target.value)}
+              className="block w-full resize-y rounded-2xl bg-transparent px-4 py-4 text-base font-semibold text-foreground outline-none placeholder:text-muted-foreground"
+            />
+          </>
+        ) : (
         <div className="relative">
           <span
             aria-hidden="true"
@@ -844,6 +976,12 @@ export function FetchTool({
             value={url}
             disabled={loading}
             onChange={(event) => updateUrl(event.target.value)}
+            onPaste={(event) => {
+              // A one-line field would glue several pasted links together.
+              if (startBatch(event.clipboardData.getData("text"))) {
+                event.preventDefault();
+              }
+            }}
             aria-describedby="media-url-hint"
             aria-keyshortcuts="/"
             className={cn(
@@ -881,6 +1019,7 @@ export function FetchTool({
             </button>
           </div>
         </div>
+        )}
 
         <div className="flex flex-wrap items-center gap-2 border-t border-border p-2">
           <fieldset className="min-w-0">
@@ -943,12 +1082,24 @@ export function FetchTool({
               <ArrowDownIcon className="size-5" />
             )}
           </AnimatedIcon>
-          {buttonLabel}
+          {several ? messages.batch.submit : buttonLabel}
         </button>
         </div>
         </div>
 
-        <div className="mt-3 flex items-center justify-between gap-3 pointer-coarse:hidden">
+        <button
+          type="button"
+          onClick={() => {
+            clearUrl();
+            setSeveral((current) => !current);
+          }}
+          disabled={loading}
+          className="mt-2 inline-flex min-h-11 items-center font-sans font-semibold text-base text-foreground underline decoration-border underline-offset-4 transition-colors hover:decoration-foreground disabled:opacity-50"
+        >
+          {several ? messages.batch.close : messages.batch.open}
+        </button>
+
+        <div className="mt-1 flex items-center justify-between gap-3 pointer-coarse:hidden">
           <p
             id="media-url-hint"
             className="font-sans font-semibold text-sm leading-5 text-muted-foreground"
@@ -984,7 +1135,20 @@ export function FetchTool({
       </form>
       </div>
 
-      <DropTray messages={messages} empty={phase === "idle"} settled={phase === "success" || phase === "error"}>
+      <DropTray messages={messages} empty={phase === "idle" && !batch} settled={phase === "success" || phase === "error" || batch !== null}>
+      {batch && phase === "idle" ? (
+        <BatchPanel
+          key={batch.id}
+          links={batch.links}
+          dropped={batch.dropped}
+          locale={locale}
+          messages={messages}
+          request={(link, service) =>
+            fetchWithSession(bodyFor(link, service, true))
+          }
+          onDone={reset}
+        />
+      ) : null}
       {loading && (
         <div
           data-testid="loading-state"
@@ -1035,6 +1199,19 @@ export function FetchTool({
           <p className="mt-4 break-all rounded-md border border-border bg-background px-3 py-2 font-sans font-semibold text-base text-foreground">
             {result.filename}
           </p>
+          {result.size ? (
+            <p
+              data-testid="file-size"
+              className="mt-2 font-sans font-semibold text-base text-muted-foreground"
+            >
+              {fillTemplate(
+                result.sizeEstimated
+                  ? messages.states.sizeAbout
+                  : messages.states.size,
+                { size: formatSize(result.size, locale) },
+              )}
+            </p>
+          ) : null}
 
           {localResult ? (
             <p className="mt-3 flex items-start gap-2 font-sans font-semibold text-sm leading-5 text-muted-foreground">
@@ -1052,6 +1229,7 @@ export function FetchTool({
                 href={result.url}
                 download={result.filename}
                 rel="noreferrer"
+                onClick={(event) => onDownloadClick(event)}
                 aria-keyshortcuts="D"
                 className="inline-flex items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 font-sans font-bold text-base text-primary-foreground transition-colors hover:bg-primary/90"
               >
@@ -1079,6 +1257,37 @@ export function FetchTool({
                 {primarySaveLabel}
               </button>
             )}
+            {lighter !== null && typeof lighter === "object" && lighter.size ? (
+              <a
+                href={lighter.url}
+                download={lighter.filename}
+                rel="noreferrer"
+                onClick={(event) => onDownloadClick(event, true)}
+                className="inline-flex items-center justify-center gap-2 rounded-lg border border-primary bg-card px-4 py-2.5 font-sans font-bold text-base text-foreground transition-colors hover:bg-accent"
+              >
+                <DownloadIcon className="size-4" />
+                {messages.states.lighterReady} ({formatSize(lighter.size, locale)})
+              </a>
+            ) : mode !== "audio" && !localResult && result.size && lighter !== "none" ? (
+              <button
+                type="button"
+                onClick={() => void findLighter()}
+                disabled={lighter === "loading"}
+                className="inline-flex items-center justify-center gap-2 rounded-lg border border-border bg-card px-4 py-2.5 font-sans font-semibold text-base text-foreground transition-colors hover:bg-accent disabled:opacity-70"
+              >
+                {lighter === "loading"
+                  ? messages.states.lighterLoading
+                  : messages.states.lighter}
+              </button>
+            ) : null}
+            {lighter === "none" ? (
+              <p
+                role="status"
+                className="py-1 text-center font-sans font-semibold text-sm text-muted-foreground"
+              >
+                {messages.states.lighterNone}
+              </p>
+            ) : null}
             {resultSaveAction !== "copy" && !localResult ? (
               <button
                 type="button"

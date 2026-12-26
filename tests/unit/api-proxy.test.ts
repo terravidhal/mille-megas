@@ -292,7 +292,8 @@ describe("handleMediaProxy", () => {
       filename: "video.mp4",
     });
 
-    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(fetchImpl).toHaveBeenCalledTimes(2); // the request, then the size
+
     const [url, init] = fetchImpl.mock.calls[0];
     expect(url).toBe("https://api.example/");
     expect(init.method).toBe("POST");
@@ -426,5 +427,82 @@ describe("handleMediaProxy", () => {
 
     expect(response.status).toBe(400);
     expect(fetchImpl).not.toHaveBeenCalled();
+  });
+});
+
+describe("file size", () => {
+  const config = {
+    apiBaseUrl: "https://api.example",
+    apiKey: "secret",
+    windowSeconds: 60,
+    maxRequests: 5,
+  };
+  const file = "https://api.example/tunnel?id=1";
+
+  async function answer(
+    upstream: Record<string, unknown>,
+    fileResponse: () => Promise<Response>,
+  ) {
+    const calls: { url: string; headers: Headers }[] = [];
+    const response = await handleMediaProxy(
+      new Request("https://site.example/api/media", {
+        method: "POST",
+        headers: { "x-real-ip": "203.0.113.9" },
+        body: JSON.stringify({ url: "https://vimeo.com/1" }),
+      }),
+      {
+        config,
+        limiter: new FixedWindowRateLimiter(60_000, 5),
+        fetchImpl: (async (url: string, init?: RequestInit) => {
+          calls.push({ url: String(url), headers: new Headers(init?.headers) });
+          return calls.length === 1
+            ? Response.json(upstream)
+            : await fileResponse();
+        }) as typeof fetch,
+      },
+    );
+    return { body: await response.json(), calls };
+  }
+
+  it("adds an exact size and never sends the API key to the file", async () => {
+    const { body, calls } = await answer(
+      { status: "tunnel", url: file, filename: "a.mp4" },
+      async () => new Response("x", { headers: { "Content-Length": "1552169" } }),
+    );
+    expect(body).toMatchObject({ size: 1552169, sizeEstimated: false });
+    expect(calls[1].url).toBe(file);
+    expect(calls[1].headers.has("authorization")).toBe(false);
+    expect(calls[1].headers.get("x-real-ip")).toBe("203.0.113.9");
+  });
+
+  it("marks an estimated size", async () => {
+    const { body } = await answer(
+      { status: "tunnel", url: file, filename: "a.mp4" },
+      async () =>
+        new Response(null, { headers: { "Estimated-Content-Length": "9000" } }),
+    );
+    expect(body).toMatchObject({ size: 9000, sizeEstimated: true });
+  });
+
+  it("keeps the answer when the size cannot be read", async () => {
+    const upstream = { status: "redirect", url: file, filename: "a.mp4" };
+    expect(
+      (await answer(upstream, async () => new Response(null, { status: 403 })))
+        .body,
+    ).toEqual(upstream);
+    expect(
+      (
+        await answer(upstream, async () => {
+          throw new Error("network");
+        })
+      ).body,
+    ).toEqual(upstream);
+  });
+
+  it("does not look for a size on other answers", async () => {
+    const { calls } = await answer({ status: "picker", picker: [] }, async () =>
+      Response.json({}),
+    );
+    expect(calls).toHaveLength(1);
   });
 });

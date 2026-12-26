@@ -23,6 +23,9 @@ export type ApiResponse =
       status: "tunnel" | "redirect";
       url: string;
       filename: string;
+      /** Bytes, added by our own proxy when the source announces it. */
+      size?: number;
+      sizeEstimated?: boolean;
     }
   | {
       status: "local-processing";

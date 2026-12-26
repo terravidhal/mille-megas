@@ -29,7 +29,8 @@ function contentSecurityPolicy(): string {
     // instance, so the browser must be able to reach an arbitrary http(s) host.
     // blob: is needed to read back a locally assembled file before saving it.
     `connect-src 'self' blob: ${apiOrigin()} ${TURNSTILE_ORIGIN} https: http:${isDev ? " ws: wss:" : ""}`,
-    `frame-src ${TURNSTILE_ORIGIN}`,
+    // The several-links tool starts each file in its own hidden frame.
+    `frame-src ${TURNSTILE_ORIGIN} ${apiOrigin()}`,
     "worker-src 'self' blob:",
     "object-src 'none'",
     "base-uri 'self'",
