@@ -1,0 +1,46 @@
+# Dependencies
+node_modules/
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+keys.json
+cookies.json
+
+# Build output
+dist/
+build/
+.output/
+.next/
+.svelte-kit/
+
+# Tests
+test-results/
+playwright-report/
+blob-report/
+
+# Logs and caches
+*.log
+.cache/
+.tmp/
+*.tsbuildinfo
+
+# Python bytecode (deploy helpers)
+__pycache__/
+*.pyc
+
+# Next.js generated types
+next-env.d.ts
+
+# Local work notes
+.vague/
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+_ref/

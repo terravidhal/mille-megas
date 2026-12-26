@@ -1,0 +1,203 @@
+# Mille Morales - pinned processing API for the private beta.
+# Use with plain Compose or any container platform.
+#
+# The API is the pinned upstream fork, unmodified. The image must be built from
+# commit b560379b4991b8cd7ff7f17f324a19a7cc207239 and pinned by digest.
+# Never use a :latest tag here.
+
+name: mille-morales
+
+services:
+  # Writes the shared API key from the environment into a small Docker volume,
+  # so the key is never stored in git or on a plain host path. An empty key
+  # writes an empty key file, which keeps the API open unless API_AUTH_REQUIRED
+  # is set to 1. It reuses the pinned API image, so no extra image is pulled.
+  keys-init:
+    image: ${MILLE_MORALES_API_IMAGE:?Set MILLE_MORALES_API_IMAGE to the pinned image digest (repo@sha256:...)}
+    user: "0:0"
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -eu
+        key="$${MILLE_MORALES_API_KEY:-}"
+        case "$$key" in
+          "")
+            printf '{}\n' > /keys/keys.json
+            ;;
+          [0-9a-fA-F]*-[0-9a-fA-F]*-[0-9a-fA-F]*-[0-9a-fA-F]*-[0-9a-fA-F]*)
+            printf '{"%s":{"name":"beta-front","limit":1200}}\n' "$$key" > /keys/keys.json
+            ;;
+          *)
+            echo "MILLE_MORALES_API_KEY is not a UUID" >&2
+            exit 1
+            ;;
+        esac
+    environment:
+      MILLE_MORALES_API_KEY: ${MILLE_MORALES_API_KEY:-}
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,size=8m
+    volumes:
+      - keys:/keys
+    restart: "no"
+
+  # Prepares the server-only cookie file for Instagram, X/Twitter, Reddit and
+  # YouTube. Creates an empty JSON object if the file is missing and gives it
+  # to the API user. Never commit the real cookies.json.
+  cookies-init:
+    image: ${MILLE_MORALES_API_IMAGE:?Set MILLE_MORALES_API_IMAGE to the pinned image digest (repo@sha256:...)}
+    user: "0:0"
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -eu
+        if [ ! -f /cookies/cookies.json ]; then
+          printf '{}\n' > /cookies/cookies.json
+        fi
+        chown 1000:1000 /cookies /cookies/cookies.json
+        chmod 0750 /cookies
+        chmod 0600 /cookies/cookies.json
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,size=4m
+    volumes:
+      - ${COOKIES_DIR:-/opt/mille-morales}:/cookies
+    restart: "no"
+
+  api:
+    image: ${MILLE_MORALES_API_IMAGE:?Set MILLE_MORALES_API_IMAGE to the pinned image digest (repo@sha256:...)}
+    restart: unless-stopped
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,size:512m
+    pids_limit: 128
+    mem_limit: 1g
+    expose:
+      - "9000"
+    environment:
+      API_URL: ${API_URL:-https://api.example.com/}
+      API_PORT: "9000"
+      API_REDIS_URL: ${API_REDIS_URL:-redis://redis:6379}
+      CORS_WILDCARD: "0"
+      CORS_URL: ${CORS_URL:-https://example.com}
+      DISABLED_SERVICES: ${DISABLED_SERVICES:-youtube}
+      FORCE_LOCAL_PROCESSING: ${FORCE_LOCAL_PROCESSING:-never}
+      DURATION_LIMIT: ${DURATION_LIMIT:-3600}
+      TUNNEL_LIFESPAN: ${TUNNEL_LIFESPAN:-90}
+      RATELIMIT_WINDOW: ${RATELIMIT_WINDOW:-60}
+      RATELIMIT_MAX: ${RATELIMIT_MAX:-20}
+      SESSION_RATELIMIT_WINDOW: ${SESSION_RATELIMIT_WINDOW:-60}
+      SESSION_RATELIMIT_MAX: ${SESSION_RATELIMIT_MAX:-10}
+      TUNNEL_RATELIMIT_WINDOW: ${TUNNEL_RATELIMIT_WINDOW:-60}
+      TUNNEL_RATELIMIT_MAX: ${TUNNEL_RATELIMIT_MAX:-240}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      LOG_PRETTIFY: "false"
+      TURNSTILE_SITEKEY: ${TURNSTILE_SITEKEY:-}
+      TURNSTILE_SECRET: ${TURNSTILE_SECRET:-}
+      JWT_SECRET: ${JWT_SECRET:-}
+      JWT_EXPIRY: ${JWT_EXPIRY:-120}
+      API_KEY_URL: ${API_KEY_URL:-file:///keys/keys.json}
+      API_AUTH_REQUIRED: ${API_AUTH_REQUIRED:-0}
+      COOKIE_PATH: ${COOKIE_PATH:-/cookies/cookies.json}
+      YOUTUBE_GENERATE_PO_TOKENS: "1"
+      YOUTUBE_USE_ONESIE: "1"
+      YOUTUBE_SESSION_SERVER: ${YOUTUBE_SESSION_SERVER:-http://yt-session:8080/}
+    volumes:
+      - keys:/keys:ro
+      # Cookies for Instagram, X/Twitter, Reddit and YouTube. The file lives on
+      # the server only, never commit it. See deploy/.env.example.
+      - ${COOKIES_DIR:-/opt/mille-morales}:/cookies:ro
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:9000/').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 40s
+    depends_on:
+      keys-init:
+        condition: service_completed_successfully
+      cookies-init:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+      yt-session:
+        condition: service_started
+
+  # Internal YouTube session server (poToken + visitorData). No published port:
+  # only the API can reach it on the compose network. See deploy/yt-session/.
+  yt-session:
+    build:
+      context: ./yt-session
+      dockerfile: Dockerfile
+      args:
+        YT_SESSION_BASE_IMAGE: ${YT_SESSION_BASE_IMAGE:-ghcr.io/imputnet/yt-session-generator@sha256:95b801ce70c93dfa7a0732fa52d41ef0fe891489e72926360bd50aa001797d5d}
+    image: ${YT_SESSION_IMAGE:-mille-morales-yt-session:local}
+    restart: unless-stopped
+    init: true
+    security_opt:
+      - no-new-privileges:true
+    shm_size: 512m
+    mem_limit: 2g
+    pids_limit: 512
+    expose:
+      - "8080"
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/token', timeout=5)\""
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 90s
+
+  redis:
+    image: ${REDIS_IMAGE:-redis:7-alpine}
+    restart: unless-stopped
+    user: redis
+    command:
+      - redis-server
+      - --save
+      - ""
+      - --appendonly
+      - "no"
+      - --maxmemory
+      - 128mb
+      - --maxmemory-policy
+      - allkeys-lru
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,size=64m
+      - /data:rw,nosuid,nodev,size=64m
+    pids_limit: 64
+    mem_limit: 192m
+    expose:
+      - "6379"
+    healthcheck:
+      test:
+        - CMD
+        - redis-cli
+        - ping
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+volumes:
+  keys:

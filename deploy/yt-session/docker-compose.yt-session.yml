@@ -1,0 +1,39 @@
+# Mille Morales - standalone YouTube session server for local tests.
+#
+# This file is only for checking the sidecar on a machine you control. In
+# the same way the service lives in deploy/docker-compose.yml, next to the API, on
+# the same internal Docker network, with no published port.
+#
+# Never expose this service to the internet: the token is tied to the server IP
+# and is meant only for our own API.
+
+name: mille-morales-yt-session
+
+services:
+  yt-session:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        YT_SESSION_BASE_IMAGE: ${YT_SESSION_BASE_IMAGE:-ghcr.io/imputnet/yt-session-generator@sha256:95b801ce70c93dfa7a0732fa52d41ef0fe891489e72926360bd50aa001797d5d}
+    image: ${YT_SESSION_IMAGE:-mille-morales-yt-session:local}
+    restart: unless-stopped
+    init: true
+    security_opt:
+      - no-new-privileges:true
+    shm_size: 512m
+    mem_limit: 2g
+    pids_limit: 512
+    expose:
+      - "8080"
+    # Local test only. Loopback binding so nothing listens publicly.
+    ports:
+      - "127.0.0.1:8080:8080"
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/token', timeout=5)\""
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 90s

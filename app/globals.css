@@ -1,0 +1,282 @@
+@import "tailwindcss";
+
+/*
+ * Two flat themes for Mille Mégas. Dark is the default; light stays available
+ * as an option. The identity is deliberately heavy and direct: one bold
+ * self-hosted Outfit variable face, 500 for body copy, 700 for controls and
+ * navigation, 800 for headings. The root scale is one notch larger than the
+ * browser default so nothing reads as fine print. Mono is kept for real code
+ * and a pasted link only. Violet is only used for the logo and active states.
+ * No gradients, no glows, no translucent cards.
+ */
+:root {
+  color-scheme: light;
+
+  --background: #ffffff;
+  --foreground: #17171a;
+  --card: #f6f6f7;
+  --card-foreground: #17171a;
+  --popover: #ffffff;
+  --popover-foreground: #17171a;
+  --primary: #6d28d9;
+  --primary-foreground: #ffffff;
+  --secondary: #f0f0f2;
+  --secondary-foreground: #17171a;
+  --muted: #f2f2f4;
+  --muted-foreground: #5f5f69;
+  --accent: #efeff2;
+  --accent-foreground: #17171a;
+  --destructive: #c62828;
+  --destructive-foreground: #ffffff;
+  --success: #1e7a3c;
+  --success-foreground: #ffffff;
+  --warning: #8a5a00;
+  --warning-foreground: #ffffff;
+  --border: #e2e2e7;
+  --input: #d2d2da;
+  --ring: #6d28d9;
+  --radius: 0.75rem;
+  --code-bg: #f4f4f6;
+  --sidebar: #fafafb;
+  --brand-font-display:
+    var(--font-outfit), ui-sans-serif, system-ui, -apple-system, "Segoe UI",
+    Roboto, "Helvetica Neue", Arial, sans-serif;
+  --brand-font-mono:
+    ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono",
+    monospace;
+}
+
+html[data-theme="dark"] {
+  color-scheme: dark;
+
+  --background: #0a0a0b;
+  --foreground: #f5f5f6;
+  --card: #141416;
+  --card-foreground: #f5f5f6;
+  --popover: #171719;
+  --popover-foreground: #f5f5f6;
+  --primary: #8b5cf6;
+  --primary-foreground: #0a0a0b;
+  --secondary: #1c1c1f;
+  --secondary-foreground: #f5f5f6;
+  --muted: #151517;
+  --muted-foreground: #9c9ca6;
+  --accent: #202024;
+  --accent-foreground: #f5f5f6;
+  --destructive: #f87171;
+  --destructive-foreground: #1a0a0a;
+  --success: #4ade80;
+  --success-foreground: #06140a;
+  --warning: #fbbf24;
+  --warning-foreground: #1a1203;
+  --border: #29292e;
+  --input: #34343a;
+  --ring: #8b5cf6;
+  --code-bg: #141416;
+  --sidebar: #101012;
+}
+
+/* No JavaScript: automatic still follows the system before hydration. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    color-scheme: dark;
+
+    --background: #0a0a0b;
+    --foreground: #f5f5f6;
+    --card: #141416;
+    --card-foreground: #f5f5f6;
+    --popover: #171719;
+    --popover-foreground: #f5f5f6;
+    --primary: #8b5cf6;
+    --primary-foreground: #0a0a0b;
+    --secondary: #1c1c1f;
+    --secondary-foreground: #f5f5f6;
+    --muted: #151517;
+    --muted-foreground: #9c9ca6;
+    --accent: #202024;
+    --accent-foreground: #f5f5f6;
+    --destructive: #f87171;
+    --destructive-foreground: #1a0a0a;
+    --success: #4ade80;
+    --success-foreground: #06140a;
+    --warning: #fbbf24;
+    --warning-foreground: #1a1203;
+    --border: #29292e;
+    --input: #34343a;
+    --ring: #8b5cf6;
+    --code-bg: #141416;
+    --sidebar: #101012;
+  }
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-code: var(--code-bg);
+  --color-sidebar: var(--sidebar);
+
+  --font-sans: var(--brand-font-display);
+  --font-display: var(--brand-font-display);
+  --font-mono: var(--brand-font-mono);
+  /* Guard: nothing should fall back to a serif face. */
+  --font-serif: var(--brand-font-display);
+
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 6px);
+}
+
+@layer base {
+  * {
+    border-color: var(--border);
+  }
+
+  html {
+    /* One notch above the browser default so every rem-based size grows. */
+    font-size: 17px;
+    -webkit-text-size-adjust: 100%;
+    scrollbar-gutter: stable;
+    background-color: var(--background);
+  }
+
+  body {
+    min-height: 100dvh;
+    background-color: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+    font-weight: 500;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    font-weight: 800;
+    letter-spacing: -0.02em;
+  }
+
+  strong,
+  b {
+    font-weight: 700;
+  }
+
+  button,
+  [role="button"],
+  select,
+  label,
+  dt,
+  summary,
+  nav a {
+    font-weight: 700;
+  }
+
+  ::selection {
+    background-color: color-mix(in oklab, var(--primary) 36%, transparent);
+    color: var(--foreground);
+  }
+
+  :where(a, button, input, select, textarea, [tabindex]):focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+}
+
+.mm-spinner {
+  animation: mm-spin 0.8s linear infinite;
+}
+
+.mm-wordmark-on-light {
+  display: none;
+}
+
+html[data-theme="light"] .mm-wordmark-on-dark {
+  display: none;
+}
+
+html[data-theme="light"] .mm-wordmark-on-light {
+  display: block;
+  filter: brightness(0);
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) .mm-wordmark-on-dark {
+    display: none;
+  }
+
+  :root:not([data-theme]) .mm-wordmark-on-light {
+    display: block;
+    filter: brightness(0);
+  }
+}
+
+@keyframes mm-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mm-spinner {
+    animation-duration: 0.001ms;
+    animation-iteration-count: 1;
+  }
+
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.001ms !important;
+  }
+}
+
+[data-reduce-motion="true"] *,
+[data-reduce-motion="true"] *::before,
+[data-reduce-motion="true"] *::after {
+  animation-duration: 0.001ms !important;
+  animation-iteration-count: 1 !important;
+  scroll-behavior: auto !important;
+  transition-duration: 0.001ms !important;
+}
+
+[data-reduce-transparency="true"] {
+  --border: #c9c9d0;
+  --input: #bfbfc7;
+}
+
+html[data-theme="dark"][data-reduce-transparency="true"] {
+  --border: #34343a;
+  --input: #404046;
+}
+
+[data-reduce-transparency="true"] *,
+[data-reduce-transparency="true"] *::before,
+[data-reduce-transparency="true"] *::after {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}

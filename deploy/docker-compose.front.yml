@@ -1,0 +1,50 @@
+# Mille Morales front end for the private beta.
+# Use with plain Compose or any container platform.
+#
+# The image is built from this repository, so the exact front code is the git
+# commit that is checked out. The API stays on its own pinned image.
+
+name: mille-morales-web
+
+services:
+  web:
+    build:
+      context: ..
+      dockerfile: deploy/front.Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-https://api.example.com}
+        SITE_INDEXABLE: ${SITE_INDEXABLE:-0}
+    image: ${MILLE_MORALES_WEB_IMAGE:-mille-morales-web:local}
+    restart: unless-stopped
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,size=64m
+      - /app/.next/cache:rw,nosuid,nodev,size=128m
+    pids_limit: 128
+    mem_limit: 512m
+    expose:
+      - "3000"
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      HOSTNAME: "0.0.0.0"
+      HOME: /tmp
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-https://api.example.com}
+      SITE_INDEXABLE: ${SITE_INDEXABLE:-0}
+      MILLE_MORALES_API_KEY: ${MILLE_MORALES_API_KEY:-}
+      WEB_API_RATE_WINDOW: ${WEB_API_RATE_WINDOW:-60}
+      WEB_API_RATE_MAX: ${WEB_API_RATE_MAX:-20}
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/fr').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s

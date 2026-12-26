@@ -1,0 +1,14 @@
+.git
+.gitignore
+.next
+node_modules
+test-results
+playwright-report
+blob-report
+docs
+tests
+.vague
+*.tsbuildinfo
+.env
+.env.*
+_ref

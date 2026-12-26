@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 909 654" width="909" height="654">
+  <title>Mille Mégas — symbole v3 avec ombre</title>
+  <defs>
+    <radialGradient id="crossing-shadow" gradientUnits="userSpaceOnUse" cx="424.872" cy="179.98" r="95">
+      <stop offset="0" stop-color="#5B3ACB" stop-opacity="0.78"/>
+      <stop offset="0.45" stop-color="#6037CD" stop-opacity="0.7"/>
+      <stop offset="0.72" stop-color="#7446DA" stop-opacity="0.15"/>
+      <stop offset="1" stop-color="#8B5CF6" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <g>
+    <path fill="#8B5CF6" d="M 49.543 583.927 L 133.493 583.927 L 133.493 596.427 A 5.5 5.5 0 0 1 127.993 601.927 L 55.043 601.927 A 5.5 5.5 0 0 1 49.543 596.427 Z"/>
+    <path fill="none" stroke="#8B5CF6" stroke-width="83.95" stroke-linecap="butt" stroke-linejoin="round" d="M 91.518 596.427 L 91.518 269.753 A 178.212 178.212 0 0 1 340.449 106.174 C 500.257 175.263 506.837 456.062 506.837 475.444 A 85.651 85.651 0 0 1 335.534 475.444 C 335.534 455.412 342.562 202.725 477.267 118.922 A 179.058 179.058 0 0 1 750.911 270.958 L 750.911 542.7"/>
+    <path fill="#8B5CF6" d="M 717.192 486.058 Q 708.539 486.058 702.585 479.78 L 683.842 460.014 Q 672.769 448.337 661.552 459.875 L 646.621 475.232 Q 635.301 486.877 646.486 498.651 L 740.36 597.463 Q 750.514 608.151 760.668 597.463 L 854.509 498.685 Q 865.727 486.877 854.374 475.199 L 839.136 459.525 Q 828.259 448.337 817.522 459.66 L 798.443 479.78 Q 792.489 486.058 783.836 486.058 Z"/>
+    <path d="M 340.449 106.174 C 500.257 175.263 506.837 456.062 506.837 475.444" fill="none" stroke="url(#crossing-shadow)" stroke-width="83.95" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M 335.534 475.444 C 335.534 455.412 342.562 202.725 477.267 118.922" fill="none" stroke="#8B5CF6" stroke-width="83.95" stroke-linecap="butt" stroke-linejoin="round"/>
+  </g>
+</svg>
